@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Hierarchical Clustering Visualization</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        
+        .info-panel {
+            background-color: #e9f7fe;
+            border: 1px solid #d1e7ff;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .cluster-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+        
+        .cluster {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            margin: 5px;
+            min-width: 200px;
+            background-color: #f9f9f9;
+        }
+        
+        .cluster-header {
+            font-weight: bold;
+            margin-bottom: 8px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .file-list {
+            list-style-type: none;
+            padding: 0;
+            margin: 0;
+        }
+        
+        .file-list li {
+            padding: 2px 0;
+            font-size: 12px;
+            color: #555;
+        }
+        
+        .chart-container {
+            height: 600px;
+            margin-top: 20px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background-color: white;
+        }
+        
+        .node {
+            cursor: pointer;
+        }
+        
+        .node circle {
+            fill: #fff;
+            stroke: steelblue;
+            stroke-width: 1.5px;
+        }
+        
+        .node text {
+            font: 10px sans-serif;
+            pointer-events: none;
+        }
+        
+        .link {
+            fill: none;
+            stroke: #ccc;
+            stroke-width: 1.5px;
+        }
+        
+        .legend {
+            margin-top: 20px;
+            padding: 10px;
+            background-color: #f0f0f0;
+            border-radius: 4px;
+        }
+        
+        .legend-item {
+            display: inline-block;
+            margin-right: 15px;
+            margin-bottom: 5px;
+        }
+        
+        .legend-color {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>File Hierarchical Clustering Visualization</h1>
+        
+        <div class="info-panel">
+            <p><strong>Directory:</strong> <span id="directory-path">Loading...</span></p>
+            <p><strong>Total Files:</strong> <span id="total-files">0</span> | 
+               <strong>Total Clusters:</strong> <span id="total-clusters">0</span></p>
+        </div>
+        
+        <div class="cluster-container" id="clusters-container">
+            <!-- Clusters will be populated here -->
+        </div>
+        
+        <div class="chart-container">
+            <h3>Hierarchical Clustering Tree</h3>
+            <div id="tree-chart"></div>
+        </div>
+        
+        <div class="legend" id="legend-container">
+            <h3>Cluster Legend</h3>
+            <!-- Legend will be populated here -->
+        </div>
+    </div>
+
+    <script>
+        // Global variable to store clustering data for access by tree visualization
+        let clusteringData = null;
+
+        // Function to load and display clustering data
+        async function loadClusteringData() {
+            try {
+                // Find the most recent clustering results file
+                const response = await fetch('/latest-results');
+
+                // Check if response is ok
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                // Parse JSON data
+                const data = await response.json();
+
+                // Store the full data globally for access by tree visualization
+                window.clusteringData = data;
+
+                // Update info panel
+                document.getElementById('directory-path').textContent = data.directory;
+                document.getElementById('total-files').textContent = data.total_files;
+                document.getElementById('total-clusters').textContent = data.total_clusters;
+
+                // Display clusters
+                displayClusters(data.clusters);
+
+                // Create legend
+                const clusterIds = Object.keys(data.clusters).map(Number);
+                createLegend(clusterIds);
+
+                // Draw tree - pass the entire data.tree object which contains the children structure
+                drawTree(data.tree || {});
+            } catch (error) {
+                console.error('Error loading clustering data:', error);
+                document.getElementById('directory-path').textContent = 'Error loading data';
+            }
+        }
+        
+        // Function to display clusters in a list format
+        function displayClusters(clusters) {
+            const container = document.getElementById('clusters-container');
+            container.innerHTML = '';
+            
+            // Convert clusters object to array and sort by cluster ID
+            const clusterIds = Object.keys(clusters).sort((a, b) => parseInt(a) - parseInt(b));
+            
+            clusterIds.forEach(clusterId => {
+                const clusterDiv = document.createElement('div');
+                clusterDiv.className = 'cluster';
+                
+                const header = document.createElement('div');
+                header.className = 'cluster-header';
+                header.textContent = `Cluster ${clusterId} (${clusters[clusterId].length} files)`;
+                
+                const fileList = document.createElement('ul');
+                fileList.className = 'file-list';
+                
+                clusters[clusterId].forEach(file => {
+                    const listItem = document.createElement('li');
+                    listItem.textContent = file;
+                    fileList.appendChild(listItem);
+                });
+                
+                clusterDiv.appendChild(header);
+                clusterDiv.appendChild(fileList);
+                container.appendChild(clusterDiv);
+            });
+        }
+        
+
+        
+        // Function to get color for a cluster
+        function getColorForCluster(clusterId) {
+            const colors = [
+                "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+                "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+                "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5"
+            ];
+            return colors[clusterId % colors.length];
+        }
+        
+        // Function to create legend
+        function createLegend(clusterIds) {
+            const legendContainer = document.getElementById('legend-container');
+            legendContainer.innerHTML = '<h3>Cluster Legend</h3>';
+            
+            clusterIds.forEach(clusterId => {
+                const legendItem = document.createElement('div');
+                legendItem.className = 'legend-item';
+                
+                const colorSpan = document.createElement('span');
+                colorSpan.className = 'legend-color';
+                colorSpan.style.backgroundColor = getColorForCluster(clusterId);
+                
+                const textSpan = document.createElement('span');
+                textSpan.textContent = `Cluster ${clusterId}`;
+                
+                legendItem.appendChild(colorSpan);
+                legendItem.appendChild(textSpan);
+                legendContainer.appendChild(legendItem);
+            });
+        }
+        
+        // Function to convert flat clustering data to hierarchical tree structure for D3 visualization
+        function convertToHierarchicalTree(clusters, clusterLabels, childrenData) {
+            // Create a simple tree structure: Root -> Clusters -> Files
+            const clusterNodes = [];
+
+            // Create cluster nodes with their files
+            Object.keys(clusters).forEach(clusterId => {
+                const clusterIdNum = parseInt(clusterId);
+                const fileNodes = clusters[clusterId].map(file => ({
+                    name: file.split('/').pop(), // Just the filename
+                    fullPath: file,
+                    type: 'file'
+                }));
+
+                clusterNodes.push({
+                    name: `Cluster ${clusterIdNum} (${fileNodes.length} files)`,
+                    children: fileNodes,
+                    type: 'cluster',
+                    clusterId: clusterIdNum
+                });
+            });
+
+            // Return the root node containing all clusters
+            return {
+                name: "File Clusters",
+                children: clusterNodes,
+                type: 'root'
+            };
+        }
+
+        // Function to draw hierarchical tree
+        function drawTree(treeData) {
+            try {
+                // Clear previous tree
+                d3.select("#tree-chart").selectAll("*").remove();
+
+                // Use the treeData parameter directly since it should contain the hierarchical structure
+                // Convert the flat clustering data to hierarchical tree structure
+                let hierarchicalTree;
+
+                // If clusteringData is available (which should be from the full data), use it to build the tree
+                if (window.clusteringData && window.clusteringData.clusters) {
+                    // Use the global variable that should have been set with full data
+                    const fullData = window.clusteringData;
+                    if (fullData.tree && fullData.tree.children && fullData.tree.children.length > 0) {
+                        // Use the hierarchical clustering data to build tree
+                        hierarchicalTree = convertToHierarchicalTree(fullData.clusters, fullData.tree.cluster_labels, fullData.tree.children);
+                    } else {
+                        // Fallback to simple cluster structure
+                        hierarchicalTree = convertToHierarchicalTree(fullData.clusters, null, null);
+                    }
+                } else if (treeData && treeData.children && treeData.children.length > 0) {
+                    // This means we have a pre-built hierarchical structure
+                    hierarchicalTree = treeData;
+                } else {
+                    // If no hierarchical data is available, create a simple structure
+                    hierarchicalTree = {
+                        name: "No hierarchical data available",
+                        children: []
+                    };
+                }
+
+                // Set dimensions and margins for the tree
+                const margin = {top: 20, right: 120, bottom: 20, left: 120};
+                const width = 960 - margin.right - margin.left;
+                const height = 600 - margin.top - margin.bottom;
+
+                // Create SVG element
+                const svg = d3.select("#tree-chart")
+                    .append("svg")
+                    .attr("width", width + margin.right + margin.left)
+                    .attr("height", height + margin.top + margin.bottom)
+                    .append("g")
+                    .attr("transform", `translate(${margin.left},${margin.top})`);
+
+                // Create root node from hierarchical data
+                const root = d3.hierarchy(hierarchicalTree, d => d.children);
+                root.x0 = height / 2;
+                root.y0 = 0;
+
+                // Collapse the tree initially (only show top level)
+                if (root.children) {
+                    root.children.forEach(collapse);
+                }
+
+                // Initialize i for node IDs
+                let i = 0;
+
+                // Update function for the tree
+                function update(source) {
+                    // Compute the new tree layout
+                    const treeLayout = d3.tree().size([height, width]);
+                    treeLayout(root);
+
+                    // Normalize for fixed-depth
+                    root.descendants().forEach(d => { d.y = d.depth * 180; });
+
+                    // Get nodes and links
+                    const nodes = root.descendants();
+                    const links = root.links();
+
+                    // Update the nodes
+                    const node = svg.selectAll("g.node")
+                        .data(nodes, d => d.id || (d.id = ++i));
+
+                    // Enter any new nodes at the parent's previous position
+                    const nodeEnter = node.enter().append("g")
+                        .attr("class", "node")
+                        .attr("transform", d => `translate(${source.y0},${source.x0})`)
+                        .attr("cursor", "pointer");
+
+                    // Add circles for the nodes
+                    nodeEnter.append("circle")
+                        .attr("class", "node-circle")
+                        .attr("r", 1e-6)
+                        .style("fill", d => d._children ? "lightsteelblue" : "#fff")
+                        .on("click", click);
+
+                    // Add labels for the nodes
+                    nodeEnter.append("text")
+                        .attr("dy", "0.31em")
+                        .attr("x", d => d.children || d._children ? -13 : 13)
+                        .attr("text-anchor", d => d.children || d._children ? "end" : "start")
+                        .text(d => d.data.name)
+                        .style("fill-opacity", 1e-6)
+                        .style("font-size", "10px")
+                        .style("fill", "#333")
+                        .style("pointer-events", "none");
+
+                    // UPDATE
+                    const nodeUpdate = nodeEnter.merge(node);
+
+                    // Transition to the proper position for the node
+                    nodeUpdate.transition()
+                        .duration(750)
+                        .attr("transform", d => `translate(${d.y},${d.x})`);
+
+                    // Update the node attributes and style
+                    nodeUpdate.select("circle")
+                        .attr("r", d => d.data.type === 'file' ? 5 : d.data.type === 'cluster' ? 8 : 10)
+                        .style("fill", d => d._children ? "lightsteelblue" : "#fff")
+                        .attr("cursor", "pointer");
+
+                    // Update text position based on node type
+                    nodeUpdate.select("text")
+                        .attr("x", d => d.children || d._children ? -13 : 13)
+                        .attr("text-anchor", d => d.children || d._children ? "end" : "start")
+                        .tween("text", function(d) {
+                            // Custom tween to handle text updates
+                            const that = this;
+                            const i = d3.interpolate(that.textContent || "", d.data.name);
+                            return function(t) {
+                                that.textContent = i(t);
+                            };
+                        })
+                        .style("fill-opacity", 1)
+                        .style("font-size", "10px")
+                        .style("fill", "#333")
+                        .style("pointer-events", "none");
+
+                    // Remove any exiting nodes
+                    const nodeExit = node.exit().transition()
+                        .duration(750)
+                        .attr("transform", d => `translate(${source.y},${source.x})`)
+                        .remove();
+
+                    // On exit reduce the node circles size to 0
+                    nodeExit.select("circle")
+                        .attr("r", 1e-6);
+
+                    // On exit reduce the opacity of text labels
+                    nodeExit.select("text")
+                        .style("fill-opacity", 1e-6);
+
+                    // Update the links
+                    const link = svg.selectAll("path.link")
+                        .data(links, d => d.target.id);
+
+                    // Enter any new links at the parent's previous position
+                    const linkEnter = link.enter().insert("path", "g")
+                        .attr("class", "link")
+                        .attr("d", d => {
+                            const o = {x: source.x0, y: source.y0};
+                            return diagonal(o, o);
+                        });
+
+                    // UPDATE
+                    const linkUpdate = linkEnter.merge(link);
+
+                    // Transition back to the parent element position
+                    linkUpdate.transition()
+                        .duration(750)
+                        .attr("d", d => diagonal(d.source, d.target));
+
+                    // Remove any exiting links
+                    link.exit().transition()
+                        .duration(750)
+                        .attr("d", d => {
+                            const o = {x: source.x, y: source.y};
+                            return diagonal(o, o);
+                        })
+                        .remove();
+
+                    // Store the old positions for transition
+                    nodes.forEach(d => {
+                        d.x0 = d.x;
+                        d.y0 = d.y;
+                    });
+                }
+
+                // Toggle children on click
+                function click(event, d) {
+                    if (d.children) {
+                        d._children = d.children;
+                        d.children = null;
+                    } else {
+                        d.children = d._children;
+                        d._children = null;
+                    }
+                    update(d);
+                }
+
+                // Creates a curved (diagonal) path from parent to the child nodes
+                function diagonal(s, d) {
+                    return `M ${s.y} ${s.x}
+                            C ${(s.y + d.y) / 2} ${s.x},
+                              ${(s.y + d.y) / 2} ${d.x},
+                              ${d.y} ${d.x}`;
+                }
+
+                // Collapse the node (for initial view)
+                function collapse(d) {
+                    if (d.children) {
+                        d._children = d.children;
+                        d._children.forEach(collapse);
+                        d.children = null;
+                    }
+                }
+
+                // Initialize the tree
+                update(root);
+            } catch (error) {
+                console.error("Error drawing tree:", error);
+                // Show error in the chart area
+                d3.select("#tree-chart").append("text")
+                    .attr("x", 480)
+                    .attr("y", 300)
+                    .attr("text-anchor", "middle")
+                    .style("font-size", "16px")
+                    .style("fill", "red")
+                    .text("Error rendering tree: " + error.message);
+            }
+        }
+        
+        // Load data when page loads
+        window.onload = function() {
+            loadClusteringData();
+            
+            // Refresh data every 5 seconds
+            setInterval(loadClusteringData, 5000);
+        };
+    </script>
+</body>
+</html>
